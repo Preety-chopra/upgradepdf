@@ -57,11 +57,14 @@ export async function submitCompare(referenceFile, revisedFile, onUploadProgress
   return response.data;
 }
 
-export async function submitCompress(file, quality, onUploadProgress) {
+export async function submitCompress(file, quality, onUploadProgress, targetSizeBytes = null) {
   const formData = new FormData();
 
   formData.append("file", file);
   formData.append("quality", quality);
+  if (targetSizeBytes !== null) {
+    formData.append("target_size_bytes", targetSizeBytes);
+  }
 
   const response = await apiClient.post("/api/pdf/compress", formData, {
     headers: {

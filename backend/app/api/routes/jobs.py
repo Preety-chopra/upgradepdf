@@ -30,6 +30,14 @@ def get_job_status(
     response.download_url = build_download_url(job)
 
     if job.operation == JobOperation.COMPRESS:
+        metadata_path = Path(settings.OUTPUT_DIR) / job.id / "compression.json"
+        if metadata_path.exists():
+            try:
+                target = json.loads(metadata_path.read_text(encoding="utf-8")).get("target_size_bytes")
+                if type(target) is int and target > 0:
+                    response.target_size_bytes = target
+            except (OSError, ValueError, AttributeError):
+                pass
         input_path = Path(settings.UPLOAD_DIR) / job.id / "input.pdf"
         output_path = (
             Path(settings.OUTPUT_DIR) / job.id / job.output_filename
@@ -42,6 +50,8 @@ def get_job_status(
 
         if output_path and output_path.exists():
             response.output_size_bytes = output_path.stat().st_size
+            if response.target_size_bytes is not None:
+                response.target_met = response.output_size_bytes <= response.target_size_bytes
 
         if response.input_size_bytes and response.output_size_bytes is not None:
             response.savings_percent = round(

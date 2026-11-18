@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Set
@@ -16,6 +17,14 @@ COMPRESSION_PROFILES: Dict[str, dict] = {
     "balanced": {"max_dimension": 1800, "jpeg_quality": 72, "image_scale": 0.85},
     "strong": {"max_dimension": 1200, "jpeg_quality": 55, "image_scale": 0.70},
 }
+
+# Try higher-quality settings first, always starting from the source images.
+TARGET_COMPRESSION_PROFILES = [
+    *COMPRESSION_PROFILES.values(),
+    {"max_dimension": 900, "jpeg_quality": 40, "image_scale": 0.55},
+    {"max_dimension": 600, "jpeg_quality": 30, "image_scale": 0.40},
+    {"max_dimension": 360, "jpeg_quality": 22, "image_scale": 0.25},
+]
 
 OPTIMIZATION_OPTION_NAMES = {
     "vectorize_text",
@@ -121,7 +130,9 @@ def _encode_compressed_image(
         return None
 
 
-def compress_pdf(input_path: Path, output_path: Path, quality: str) -> Path:
+def compress_pdf(
+    input_path: Path, output_path: Path, quality: str, target_size_bytes: int | None = None
+) -> Path:
     """Compress a PDF while preserving text, links, forms, and vectors."""
 
     _validate_pdf_path(input_path)
@@ -129,10 +140,16 @@ def compress_pdf(input_path: Path, output_path: Path, quality: str) -> Path:
     if quality not in COMPRESSION_PROFILES:
         raise ValueError("Quality must be one of: light, balanced, strong.")
 
+    if target_size_bytes is not None and (
+        type(target_size_bytes) is not int or target_size_bytes <= 0
+    ):
+        raise ValueError("Target size must be a positive number of bytes.")
+
     profile = COMPRESSION_PROFILES[quality]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     working_path = output_path.with_suffix(".working.pdf")
     candidate_path = output_path.with_suffix(".candidate.pdf")
+    best_candidate_path = output_path.with_suffix(".best.pdf")
     save_options = dict(
         garbage=4,
         deflate=True,
@@ -159,39 +176,45 @@ def compress_pdf(input_path: Path, output_path: Path, quality: str) -> Path:
 
         # Keep the lossless result as a candidate: image replacement or content
         # stream cleanup can make some PDFs larger rather than smaller.
-        with fitz.open(working_path) as doc:
-            image_pages: Dict[int, tuple[int, str]] = {}
-            for page_number in range(doc.page_count):
-                for image in doc.get_page_images(page_number, full=True):
-                    xref, soft_mask_xref = image[0], image[1]
-                    # Resizing an image independently from its soft mask can
-                    # corrupt transparency, so those images are preserved.
-                    if xref > 0 and soft_mask_xref == 0:
-                        image_pages.setdefault(xref, (page_number, image[8]))
+        best_path = min((input_path, working_path), key=lambda path: path.stat().st_size)
+        profiles = TARGET_COMPRESSION_PROFILES if target_size_bytes else [profile]
+        for image_profile in profiles:
+            if target_size_bytes and best_path.stat().st_size <= target_size_bytes:
+                break
+            with fitz.open(working_path) as doc:
+                image_pages: Dict[int, tuple[int, str]] = {}
+                for page_number in range(doc.page_count):
+                    for image in doc.get_page_images(page_number, full=True):
+                        xref, soft_mask_xref = image[0], image[1]
+                        # Preserve images with transparency masks.
+                        if xref > 0 and soft_mask_xref == 0:
+                            image_pages.setdefault(xref, (page_number, image[8]))
 
-            for xref, (page_number, source_filter) in image_pages.items():
-                extracted = doc.extract_image(xref)
-                original = extracted.get("image")
-                if not original:
-                    continue
+                for xref, (page_number, source_filter) in image_pages.items():
+                    extracted = doc.extract_image(xref)
+                    original = extracted.get("image")
+                    if not original:
+                        continue
+                    replacement = _encode_compressed_image(
+                        original,
+                        **image_profile,
+                        source_filter=source_filter,
+                        original_size=len(doc.xref_stream_raw(xref)),
+                    )
+                    if replacement:
+                        doc.load_page(page_number).replace_image(xref, stream=replacement)
 
-                replacement = _encode_compressed_image(
-                    original,
-                    **profile,
-                    source_filter=source_filter,
-                    original_size=len(doc.xref_stream_raw(xref)),
-                )
-                if replacement:
-                    page = doc.load_page(page_number)
-                    page.replace_image(xref, stream=replacement)
+                doc.save(candidate_path, clean=True, **save_options)
 
-            doc.save(candidate_path, clean=True, **save_options)
+            if candidate_path.stat().st_size < best_path.stat().st_size:
+                candidate_path.replace(best_candidate_path)
+                best_path = best_candidate_path
+            else:
+                candidate_path.unlink()
+            if not image_pages:
+                break
 
-        best_path = min(
-            (path for path in (working_path, candidate_path) if path.exists()),
-            key=lambda path: path.stat().st_size,
-        )
-        if best_path.stat().st_size >= input_path.stat().st_size:
+        if target_size_bytes is None and best_path.stat().st_size >= input_path.stat().st_size:
             suggestion = (
                 "Try a stronger compression level."
                 if quality != "strong"
@@ -207,11 +230,15 @@ def compress_pdf(input_path: Path, output_path: Path, quality: str) -> Path:
             if result.page_count != page_count:
                 raise ValueError("Compression produced an invalid PDF.")
 
-        best_path.replace(output_path)
+        if best_path == input_path:
+            shutil.copyfile(input_path, output_path)
+        else:
+            best_path.replace(output_path)
         return output_path
     finally:
         working_path.unlink(missing_ok=True)
         candidate_path.unlink(missing_ok=True)
+        best_candidate_path.unlink(missing_ok=True)
 
 
 def _deskew_scan(image: Image.Image, max_angle: float = 5.0) -> Image.Image:

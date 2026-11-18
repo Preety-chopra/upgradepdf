@@ -59,6 +59,46 @@
         </div>
 
         <fieldset v-if="tool === 'compress'" class="compression-options">
+          <legend>Compression method</legend>
+          <label class="compression-option" :class="{ selected: compressionMode === 'level' }">
+            <input v-model="compressionMode" name="compression-method" type="radio" value="level" />
+            <span><strong>Choose a compression level</strong></span>
+          </label>
+          <label class="compression-option" :class="{ selected: compressionMode === 'target' }">
+            <input v-model="compressionMode" name="compression-method" type="radio" value="target" />
+            <span><strong>Set a target file size</strong></span>
+          </label>
+        </fieldset>
+
+        <div v-if="tool === 'compress' && compressionMode === 'target'" class="form-group">
+          <label for="target-size">Desired maximum file size</label>
+          <div class="target-size-inputs">
+            <input
+              id="target-size"
+              v-model="targetSize"
+              type="number"
+              :min="targetSizeUnit === 'KB' ? 0.001 : 0.000001"
+              step="any"
+              placeholder="Example: 500"
+              aria-describedby="target-size-help target-size-error"
+              :aria-invalid="targetSize !== '' && targetSizeBytes === null"
+            />
+            <select id="target-size-unit" v-model="targetSizeUnit" aria-label="Target size unit">
+              <option value="KB">KB</option>
+              <option value="MB">MB</option>
+            </select>
+          </div>
+          <small id="target-size-help">
+            We’ll aim for this size or smaller. Smaller targets may reduce image quality.
+            If the target cannot be reached, you can download the smallest available file.
+            1 MB = 1,000 KB.
+          </small>
+          <small id="target-size-error" class="option-warning" role="status">
+            {{ targetSize !== '' && targetSizeBytes === null ? "Enter a valid positive size in KB or MB." : "" }}
+          </small>
+        </div>
+
+        <fieldset v-if="tool === 'compress' && compressionMode === 'level'" class="compression-options">
           <legend>Compression level</legend>
 
           <label
@@ -99,8 +139,21 @@
           </p>
         </fieldset>
 
+        <PdfPageOrganizer
+          v-if="tool === 'reorder-pages' && previewFile"
+          :file="previewFile"
+          @order-change="handlePageOrderChange"
+          @page-count="handlePageCount"
+          @preview-error="handleOrganizerError"
+        />
+
         <div v-if="files.length" class="selected-file-actions">
-          <button type="button" class="secondary-btn" @click="isPreviewOpen = true">
+          <button
+            v-if="tool !== 'reorder-pages'"
+            type="button"
+            class="secondary-btn"
+            @click="isPreviewOpen = true"
+          >
             View uploaded PDF
           </button>
           <button
@@ -213,19 +266,10 @@
 
         <div class="preview-modal-body">
           <PdfPreview
-            v-if="tool !== 'reorder-pages'"
             :file="previewFile"
             :selectable="isPageSelectionTool"
             v-model="selectedPagesFromPreview"
             @page-count="handlePageCount"
-          />
-
-          <PdfPageOrganizer
-            v-else
-            :file="previewFile"
-            @order-change="handlePageOrderChange"
-            @page-count="handlePageCount"
-            @preview-error="handleOrganizerError"
           />
         </div>
       </section>
@@ -268,6 +312,10 @@
           class="compression-summary"
         >
           <dl class="compression-size-comparison">
+            <div v-if="job.target_size_bytes">
+              <dt>Target maximum</dt>
+              <dd>{{ formatSize(job.target_size_bytes) }}</dd>
+            </div>
             <div>
               <dt>Before compression</dt>
               <dd>{{ formatSize(job.input_size_bytes) }}</dd>
@@ -287,7 +335,7 @@
         </div>
 
         <a
-          v-if="compressionResult?.reduced !== false"
+          v-if="!compressionResult || compressionResult.canDownload"
           class="primary-btn full-width"
           :href="downloadUrl"
           download
@@ -308,7 +356,7 @@ import FileDropzone from "../components/FileDropzone.vue";
 import PdfPageOrganizer from "../components/PdfPageOrganizer.vue";
 import PdfPreview from "../components/PdfPreview.vue";
 import SeoContentSection from "../components/SeoContentSection.vue";
-import { getCompressionResult } from "../utils/compression";
+import { getCompressionResult, getTargetSizeBytes } from "../utils/compression";
 import {
   buildAbsoluteUrl,
   getJob,
@@ -329,6 +377,10 @@ const pages = ref("");
 const selectedPagesFromPreview = ref("");
 const angle = ref("90");
 const quality = ref("balanced");
+const compressionMode = ref("level");
+const targetSize = ref("");
+const targetSizeUnit = ref("KB");
+const targetSizeBytes = computed(() => getTargetSizeBytes(targetSize.value, targetSizeUnit.value));
 const selectedOptimizations = ref(["deskew", "whiten_background", "darken_text"]);
 const isSubmitting = ref(false);
 const uploadProgress = ref(0);
@@ -484,7 +536,7 @@ const isSubmitDisabled = computed(() => {
   }
 
   if (tool.value === "compress") {
-    return files.value.length < 1 || !quality.value;
+    return files.value.length < 1 || (compressionMode.value === "target" ? targetSizeBytes.value === null : !quality.value);
   }
 
   if (tool.value === "optimize") {
@@ -544,6 +596,9 @@ function resetStateForTool(newTool) {
   uploadProgress.value = 0;
   angle.value = "90";
   quality.value = "balanced";
+  compressionMode.value = "level";
+  targetSize.value = "";
+  targetSizeUnit.value = "KB";
   selectedOptimizations.value = ["deskew", "whiten_background", "darken_text"];
   selectedPagesFromPreview.value = "";
   pageCount.value = 0;
@@ -614,15 +669,15 @@ function formatSize(bytes) {
     return "Unavailable";
   }
 
-  if (bytes < 1024) {
+  if (bytes < 1000) {
     return `${bytes} B`;
   }
 
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1000000) {
+    return `${(bytes / 1000).toFixed(1)} KB`;
   }
 
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / 1000000).toFixed(2)} MB`;
 }
 
 async function submitTool() {
@@ -643,7 +698,8 @@ async function submitTool() {
       response = await submitCompress(
         files.value[0],
         quality.value,
-        handleUploadProgress
+        handleUploadProgress,
+        compressionMode.value === "target" ? targetSizeBytes.value : null
       );
     }
 

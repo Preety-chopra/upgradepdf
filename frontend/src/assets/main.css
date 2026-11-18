@@ -792,6 +792,21 @@ h3 {
   color: var(--muted);
 }
 
+.target-size-inputs {
+  display: flex;
+  gap: 10px;
+}
+
+.target-size-inputs input {
+  min-width: 0;
+  flex: 1;
+}
+
+.target-size-inputs select {
+  width: 90px;
+  flex: 0 0 90px;
+}
+
 .compression-options {
   display: grid;
   gap: 10px;

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from app.core.config import settings
@@ -48,7 +49,7 @@ def compare_pdf_task(job_id: str):
 
 
 @celery_app.task(name="compress_pdf_task")
-def compress_pdf_task(job_id: str, quality: str):
+def compress_pdf_task(job_id: str, quality: str, target_size_bytes: int | None = None):
     try:
         mark_job_processing(job_id)
 
@@ -59,8 +60,13 @@ def compress_pdf_task(job_id: str, quality: str):
             input_path=input_path,
             output_path=output_path,
             quality=quality,
+            target_size_bytes=target_size_bytes,
         )
 
+        if target_size_bytes is not None:
+            (output_path.parent / "compression.json").write_text(
+                json.dumps({"target_size_bytes": target_size_bytes}), encoding="utf-8"
+            )
         mark_job_completed(job_id=job_id, output_filename=result_path.name)
 
         input_size = input_path.stat().st_size
@@ -71,6 +77,8 @@ def compress_pdf_task(job_id: str, quality: str):
             "status": "completed",
             "operation": "compress",
             "quality": quality,
+            "target_size_bytes": target_size_bytes,
+            "target_met": result_path.stat().st_size <= target_size_bytes if target_size_bytes else None,
             "filename": result_path.name,
             "input_size_bytes": input_size,
             "output_size_bytes": output_size,

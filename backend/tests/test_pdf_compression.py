@@ -153,6 +153,55 @@ class PdfCompressionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Quality must be"):
                 compress_pdf(input_path, output_path, "extreme")
 
+    def test_target_size_uses_stronger_settings_when_needed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.pdf"
+            self._create_image_heavy_pdf(source)
+            strong = compress_pdf(source, root / "strong.pdf", "strong")
+            target = strong.stat().st_size // 2
+            output = compress_pdf(source, root / "target.pdf", "balanced", target)
+            self.assertLessEqual(output.stat().st_size, target)
+            with fitz.open(output) as result:
+                self.assertEqual(result.page_count, 1)
+                self.assertIn("Compression keeps", result[0].get_text())
+            self.assertFalse(list(root.glob("*.working.pdf")))
+            self.assertFalse(list(root.glob("*.candidate.pdf")))
+            self.assertFalse(list(root.glob("*.best.pdf")))
+
+    def test_unreachable_target_returns_best_result_without_changing_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.pdf"
+            self._create_image_heavy_pdf(source)
+            original = source.read_bytes()
+            strong = compress_pdf(source, root / "strong.pdf", "strong")
+            output = compress_pdf(source, root / "target.pdf", "light", 1)
+            self.assertGreater(output.stat().st_size, 1)
+            self.assertLessEqual(output.stat().st_size, strong.stat().st_size)
+            self.assertEqual(source.read_bytes(), original)
+            with fitz.open(output) as result:
+                self.assertIn("Compression keeps", result[0].get_text())
+
+    def test_target_already_met_does_not_recompress_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.pdf"
+            self._create_image_heavy_pdf(source)
+            with patch("app.services.pdf_service._encode_compressed_image") as encode:
+                output = compress_pdf(source, root / "target.pdf", "balanced", source.stat().st_size)
+                encode.assert_not_called()
+            self.assertLessEqual(output.stat().st_size, source.stat().st_size)
+
+    def test_invalid_target_sizes_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.pdf"
+            self._create_image_heavy_pdf(source)
+            for target in (0, -1, 1.5, True):
+                with self.subTest(target=target), self.assertRaisesRegex(ValueError, "Target size"):
+                    compress_pdf(source, root / "target.pdf", "balanced", target)
+
     def test_ccitt_scan_uses_bilevel_downsampling(self):
         image = Image.new("1", (2400, 3200), color=1)
         drawing = ImageDraw.Draw(image)

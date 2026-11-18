@@ -70,6 +70,7 @@ async def compare_pdf_api(
 async def compress_pdf_api(
     file: UploadFile = File(...),
     quality: Literal["light", "balanced", "strong"] = Form("balanced"),
+    target_size_bytes: int | None = Form(None, gt=0, le=9007199254740991),
     db: Session = Depends(get_db),
 ):
     job_id = create_job_id()
@@ -83,7 +84,7 @@ async def compress_pdf_api(
         input_filename=file.filename,
     )
 
-    task = compress_pdf_task.delay(job_id, quality)
+    task = compress_pdf_task.delay(job_id, quality, target_size_bytes)
     set_task_id(db=db, job_id=job_id, task_id=task.id)
 
     return {
@@ -91,6 +92,7 @@ async def compress_pdf_api(
         "job_id": job_id,
         "task_id": task.id,
         "quality": quality,
+        "target_size_bytes": target_size_bytes,
         "job_status_url": f"/api/jobs/{job_id}",
         "task_status_url": f"/api/files/status/{task.id}",
     }
