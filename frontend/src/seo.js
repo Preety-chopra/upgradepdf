@@ -22,6 +22,10 @@ const PAGE_METADATA = {
 };
 
 const TOOL_METADATA = {
+  "change-orientation": {
+    title: "Change PDF Orientation Online – Portrait or Landscape",
+    description: "Change PDF page orientation online. Set individual pages to portrait or landscape, rotate left or right, preview each change, and download your corrected PDF."
+  },
   merge: {
     title: "Merge PDF Online – Combine PDF Files",
     description:
@@ -110,6 +114,10 @@ const TOOL_METADATA = {
 };
 
 const TOOL_SCHEMA = {
+  "change-orientation": {
+    name: "Change PDF Page Orientation",
+    features: ["Set individual PDF pages to portrait or landscape", "Rotate pages clockwise or counterclockwise", "Preview and save mixed page orientations"]
+  },
   merge: {
     name: "Merge PDF",
     features: ["Combine multiple PDF files into one document"]
@@ -394,7 +402,7 @@ export function getStructuredData(route) {
         operatingSystem: "Any",
         isAccessibleForFree: true,
         browserRequirements: "Requires a modern web browser with JavaScript enabled.",
-        featureList: features,
+        featureList: [...features, "Change individual PDF page orientations in the preview"],
         offers: {
           "@type": "Offer",
           price: "0",

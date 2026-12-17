@@ -373,7 +373,7 @@ test('every public page has reusable, prerendered SEO content in the target word
   assert.match(generator, /data-prerendered-page/);
 
   const expectedKeys = [
-    'home', 'convert', 'merge', 'split', 'compress', 'optimize', 'rotate', 'delete-pages',
+    'home', 'convert', 'merge', 'split', 'compress', 'optimize', 'rotate', 'change-orientation', 'delete-pages',
     'reorder-pages', 'ocr-pdf', 'pdf-to-jpg', 'images-to-pdf', 'jpg-to-pdf',
     'png-to-pdf', 'word-to-pdf', 'excel-to-pdf', 'pdf-to-word',
     'pdf-to-excel', 'pdf-to-csv'

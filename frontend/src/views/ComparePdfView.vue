@@ -30,6 +30,10 @@
               button-text="Choose original PDF"
               @files-selected="referenceFiles = $event"
             />
+            <details v-if="referenceFile" class="orientation-preview-details">
+              <summary>Preview and change page orientations</summary>
+              <PdfPreview :file="referenceFile" />
+            </details>
           </article>
 
           <article class="compare-upload-card">
@@ -45,6 +49,10 @@
               button-text="Choose new PDF"
               @files-selected="revisedFiles = $event"
             />
+            <details v-if="revisedFile" class="orientation-preview-details">
+              <summary>Preview and change page orientations</summary>
+              <PdfPreview :file="revisedFile" />
+            </details>
           </article>
         </div>
 
@@ -145,6 +153,7 @@
 import { computed, onBeforeUnmount, ref } from "vue";
 
 import FileDropzone from "../components/FileDropzone.vue";
+import PdfPreview from "../components/PdfPreview.vue";
 import { buildAbsoluteUrl, getJob, submitCompare } from "../services/api";
 
 const referenceFiles = ref([]);

@@ -71,6 +71,55 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
+## PDF orientation and search indexing
+
+Rebuild and release both backend and frontend images for the orientation feature.
+The shared `/api/pdf/change-orientation` endpoint applies per-page rotations before
+other PDF operations. Image, Word, and Excel conversions to PDF provide a review
+step so page orientations can be adjusted before downloading.
+
+Update the API, worker, and frontend together. An older API can remain healthy
+while returning `404 Not Found` for the new orientation endpoint:
+
+```bash
+docker compose up -d --build api worker beat frontend
+```
+
+Verify orientation, retries, merge, and download through the running frontend
+proxy using synthetic PDFs:
+
+```bash
+docker compose exec -T api python - --base-url http://frontend < backend/tests/smoke_orientation_merge.py
+```
+
+In PowerShell, use:
+
+```powershell
+Get-Content -Raw backend/tests/smoke_orientation_merge.py | docker compose exec -T api python - --base-url http://frontend
+```
+
+To check the Vite development frontend on the same Docker network, replace
+`http://frontend` with `http://fixmypdf-frontend-dev-1:5173` and append
+`--host-header localhost:5174` to match the browser request without changing
+Vite's allowed hosts. The smoke check verifies that three orientation requests
+succeed and the final merged PDF retains the expected page orientations and text.
+
+The standalone tool is served at `https://upgradepdf.com/tools/change-orientation`.
+The frontend build generates its HTML with page-specific text, title, description,
+canonical URL, social metadata, and WebPage, WebApplication, and breadcrumb JSON-LD.
+The homepage, menu, related tools, and XML sitemap link to this URL. API responses
+are excluded from indexing with `X-Robots-Tag`; the public tool page remains indexable.
+
+After deployment, verify the clean tool URL returns HTTP 200 and inspect its
+original HTML (before JavaScript) for the orientation title and canonical URL.
+In the verified Google Search Console property, submit
+`https://upgradepdf.com/sitemap.xml` and use URL Inspection on the tool URL to
+request indexing. Search Console verification requires the site's owner account;
+deployment and sitemap submission do not guarantee indexing or ranking.
+
+Reference: [Google's JavaScript SEO guidance](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics)
+and [sitemap submission guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
+
 ## Google Analytics
 
 The shared `frontend/index.html` template installs Google tag

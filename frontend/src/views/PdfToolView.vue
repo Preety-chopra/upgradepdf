@@ -16,6 +16,7 @@
         </div>
 
         <FileDropzone
+          :key="tool"
           ref="fileDropzone"
           :multiple="config.multiple"
           @files-selected="handleFilesSelected"
@@ -147,15 +148,18 @@
           @preview-error="handleOrganizerError"
         />
 
+        <PdfPreview v-if="tool === 'change-orientation' && previewFile" :file="previewFile" @page-count="handlePageCount" />
+
         <div v-if="files.length" class="selected-file-actions">
           <button
-            v-if="tool !== 'reorder-pages'"
+            v-if="!['reorder-pages', 'change-orientation'].includes(tool)"
             type="button"
             class="secondary-btn"
-            @click="isPreviewOpen = true"
+            @click="openPreview"
           >
             View uploaded PDF
           </button>
+          <small v-if="tool !== 'change-orientation'" class="orientation-help">Change individual page orientations in the preview.</small>
           <button
             type="button"
             class="primary-btn"
@@ -168,6 +172,8 @@
             Delete {{ files.length > 1 ? "PDFs" : "PDF" }}
           </button>
         </div>
+
+        <p v-if="previewSaveMessage" class="orientation-help" role="status">{{ previewSaveMessage }}</p>
 
         <div v-if="pageCount" class="page-count-note">
           Detected {{ pageCount }} page{{ pageCount > 1 ? "s" : "" }} in this PDF.
@@ -266,12 +272,26 @@
 
         <div class="preview-modal-body">
           <PdfPreview
+            ref="previewEditor"
             :file="previewFile"
             :selectable="isPageSelectionTool"
+            require-save
             v-model="selectedPagesFromPreview"
             @page-count="handlePageCount"
+            @orientation-dirty="previewHasChanges = $event"
+            @orientation-saved="handlePreviewSaved"
           />
         </div>
+        <footer class="preview-modal-footer">
+          <p role="status">{{ previewHasChanges ? 'Unsaved orientation changes. Save applies edits to all files changed in this preview.' : 'No unsaved orientation changes.' }}</p>
+          <button type="button" class="secondary-btn" @click="isPreviewOpen = false">Close preview</button>
+          <button
+            type="button"
+            class="primary-btn"
+            :disabled="!previewHasChanges"
+            @click="previewEditor?.saveOrientationChanges()"
+          >Save Changes</button>
+        </footer>
       </section>
     </div>
   </Teleport>
@@ -338,7 +358,7 @@
           v-if="!compressionResult || compressionResult.canDownload"
           class="primary-btn full-width"
           :href="downloadUrl"
-          download
+          :download="job?.output_filename || 'processed.pdf'"
           @click="isResultModalOpen = false"
         >
           Download {{ job?.output_filename || "processed PDF" }}
@@ -357,6 +377,7 @@ import PdfPageOrganizer from "../components/PdfPageOrganizer.vue";
 import PdfPreview from "../components/PdfPreview.vue";
 import SeoContentSection from "../components/SeoContentSection.vue";
 import { getCompressionResult, getTargetSizeBytes } from "../utils/compression";
+import { getOrientationDownloadFilename, orientPdfFile } from "../utils/orientation";
 import {
   buildAbsoluteUrl,
   getJob,
@@ -393,11 +414,21 @@ const pageOrder = ref([]);
 const organizerError = ref("");
 const isResultModalOpen = ref(false);
 const isPreviewOpen = ref(false);
+const previewEditor = ref(null);
+const previewHasChanges = ref(false);
+const previewSaveMessage = ref("");
 const fileDropzone = ref(null);
+const orientationDownloadUrl = ref("");
 
 const tool = computed(() => route.params.tool);
 
 const toolConfigs = {
+  "change-orientation": {
+    title: "Change PDF Page Orientation",
+    description: "Set each PDF page to portrait or landscape, or rotate it left or right. Preview your changes and download the corrected PDF.",
+    multiple: false,
+    buttonText: "Save Page Orientations"
+  },
   compress: {
     title: "Compress PDF",
     description:
@@ -511,7 +542,7 @@ const showPreview = computed(() => {
   return isPreviewOpen.value && Boolean(previewFile.value);
 });
 
-const downloadUrl = computed(() => buildAbsoluteUrl(job.value?.download_url));
+const downloadUrl = computed(() => orientationDownloadUrl.value || buildAbsoluteUrl(job.value?.download_url));
 const compressionResult = computed(() => getCompressionResult(job.value));
 
 const isPageSelectionTool = computed(() => {
@@ -546,6 +577,8 @@ const isSubmitDisabled = computed(() => {
   if (tool.value === "reorder-pages") {
     return files.value.length < 1 || pageOrder.value.length < 1 || Boolean(organizerError.value);
   }
+
+  if (tool.value === "change-orientation") return files.value.length < 1 || pageCount.value < 1;
 
   return true;
 });
@@ -585,11 +618,14 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearOrientationDownload();
   stopPolling();
   window.removeEventListener("keydown", handleModalKeydown);
 });
 
 function resetStateForTool(newTool) {
+  previewSaveMessage.value = "";
+  clearOrientationDownload();
   files.value = [];
   job.value = null;
   errorMessage.value = "";
@@ -612,6 +648,8 @@ function resetStateForTool(newTool) {
 }
 
 function handleFilesSelected(selectedFiles) {
+  previewSaveMessage.value = "";
+  clearOrientationDownload();
   files.value = selectedFiles;
   errorMessage.value = "";
   job.value = null;
@@ -640,6 +678,17 @@ function handleFilesReordered(reorderedFiles) {
 
 function handlePageCount(count) {
   pageCount.value = count;
+}
+
+function openPreview() {
+  previewHasChanges.value = false;
+  previewSaveMessage.value = "";
+  isPreviewOpen.value = true;
+}
+
+function handlePreviewSaved() {
+  previewSaveMessage.value = "Orientation changes saved. They will be included when you process your PDFs.";
+  isPreviewOpen.value = false;
 }
 
 function clearSelectedFiles() {
@@ -688,6 +737,13 @@ async function submitTool() {
   isResultModalOpen.value = false;
 
   try {
+    if (tool.value === "change-orientation") {
+      const result = await orientPdfFile(files.value[0], { force: true });
+      clearOrientationDownload();
+      orientationDownloadUrl.value = URL.createObjectURL(result);
+      job.value = { status: "completed", output_filename: getOrientationDownloadFilename(files.value[0].name) };
+      return;
+    }
     let response;
 
     if (tool.value === "merge") {
@@ -756,6 +812,11 @@ async function submitTool() {
   } finally {
     isSubmitting.value = false;
   }
+}
+
+function clearOrientationDownload() {
+  if (orientationDownloadUrl.value) URL.revokeObjectURL(orientationDownloadUrl.value);
+  orientationDownloadUrl.value = "";
 }
 
 async function loadJob(jobId) {

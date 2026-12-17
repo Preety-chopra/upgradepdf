@@ -55,6 +55,12 @@
         <p>Spot visual changes between an original PDF and a new version.</p>
       </RouterLink>
 
+      <RouterLink class="tool-card" to="/tools/change-orientation">
+        <span class="tool-icon" aria-hidden="true">↻</span>
+        <h3>Change PDF Orientation</h3>
+        <p>Set each page to portrait or landscape and rotate pages individually.</p>
+      </RouterLink>
+
       <RouterLink class="tool-card" to="/tools/pdf-to-jpg">
         <div class="tool-icon">🖼️</div>
         <h3>PDF to JPG</h3>

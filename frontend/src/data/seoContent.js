@@ -74,7 +74,7 @@ export const SEO_CONTENT = {
       { question: "Which tool should I choose?", answer: "Start with your desired output: use Merge or Split for page organization, Compress for a smaller PDF, Convert for another format, or OCR for scanned text." },
       { question: "Can I use UpgradePDF on a phone?", answer: "The responsive interface works in modern mobile browsers, although large documents are usually easier to review on a larger screen." }
     ],
-    related: [toolLink("merge", "Merge PDF"), toolLink("compress", "Compress PDF"), toolLink("pdf-to-word", "PDF to Word"), toolLink("ocr-pdf", "OCR PDF")]
+    related: [toolLink("merge", "Merge PDF"), toolLink("compress", "Compress PDF"), toolLink("change-orientation", "Change PDF Orientation"), toolLink("pdf-to-word", "PDF to Word"), toolLink("ocr-pdf", "OCR PDF")]
   },
 
   convert: {
@@ -105,9 +105,9 @@ export const SEO_CONTENT = {
     steps: ["Upload at least two PDFs and add more files if needed.", "Reorder the selected files so they appear in the intended sequence.", "Select Merge PDF, wait for processing, and download the combined document."],
     benefits: ["Create one attachment instead of sending a group of separate files.", "Control document order before processing.", "Preserve the pages of each source PDF in a single output."],
     useCases: ["Combine invoices or monthly statements into one record.", "Join a proposal with supporting schedules and appendices.", "Assemble scanned pages that were saved as separate PDFs."],
-    bestResult: "Open each source PDF first, remove password restrictions if necessary, and arrange files in the exact reading order before merging.",
+    bestResult: "Open each PDF preview to check individual page orientations. Rotate pages or choose portrait or landscape, select Save Changes, then arrange files in reading order before merging.",
     extraFaq: { question: "Can I change the order of PDFs before merging?", answer: "Yes. Reorder the uploaded files in the list before starting the merge; the output follows that sequence." },
-    related: [toolLink("reorder-pages", "Reorder PDF Pages"), toolLink("delete-pages", "Delete PDF Pages"), toolLink("compress", "Compress PDF")]
+    related: [toolLink("reorder-pages", "Reorder PDF Pages"), toolLink("change-orientation", "Change PDF Orientation"), toolLink("compress", "Compress PDF")]
   }),
 
   split: defineTool({
@@ -164,6 +164,20 @@ export const SEO_CONTENT = {
     bestResult: "Preview the document and test one affected page if orientation varies. A 90-degree clockwise rotation may need 270 degrees to reverse it.",
     extraFaq: { question: "Can I rotate only one page in a PDF?", answer: "Yes. Enter that page number in the Pages field and select the angle before processing." },
     related: [toolLink("reorder-pages", "Reorder PDF Pages"), toolLink("delete-pages", "Delete PDF Pages"), toolLink("merge", "Merge PDF")]
+  }),
+
+  "change-orientation": defineTool({
+    heading: "Change PDF Page Orientation Online",
+    name: "Change PDF Orientation",
+    input: "one unlocked PDF file with one or more pages",
+    output: "a PDF with your individual page orientation changes saved",
+    about: "Change PDF Orientation lets you correct sideways or upside-down pages and mix portrait and landscape pages in the same document. Review each page in the preview, turn it left or right in 90-degree steps, or choose portrait or landscape for that page. Only the pages you edit change orientation. The tool rotates the existing page and its content together; it does not crop the page or stretch it to a different paper size.",
+    steps: ["Upload your PDF and wait for the page preview to load.", "Choose a page thumbnail, then select Portrait, Landscape, Left, or Right. Repeat for any other pages; Reset page restores that page's original orientation.", "Select Save Page Orientations, then download and open the corrected PDF."],
+    benefits: ["Fix each page separately while retaining mixed document layouts.", "Check orientation visually before creating the download.", "Keep text searchable and selectable when it was searchable in the original."],
+    useCases: ["Correct sideways scanned receipts in a report.", "Keep wide charts in landscape alongside portrait text pages.", "Prepare correctly oriented documents for printing, merging, or sharing."],
+    bestResult: "Portrait and landscape describe page shape. Use Left or Right if text is upside down or faces the wrong direction. Review every changed page and keep your original file.",
+    extraFaq: { question: "Can I change orientation while merging or converting PDFs?", answer: "Yes. Open a PDF preview in any PDF workflow and change pages separately. For image, Word, and Excel conversions to PDF, review the generated PDF and adjust orientation before downloading." },
+    related: [toolLink("merge", "Merge PDF"), toolLink("reorder-pages", "Reorder PDF Pages"), toolLink("rotate", "Rotate PDF")]
   }),
 
   "delete-pages": defineTool({

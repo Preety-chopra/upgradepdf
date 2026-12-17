@@ -7,6 +7,7 @@ export const pdfToolGroups = [
       { name: "Merge PDF", slug: "merge", icon: "🔀" },
       { name: "Split PDF", slug: "split", icon: "✂️" },
       { name: "Reorder PDF", slug: "reorder-pages", icon: "↕️" },
+      { name: "Change Orientation", slug: "change-orientation", icon: "↻" },
       { name: "Compare PDF", slug: "compare", icon: "⇄" }
     ]
   },

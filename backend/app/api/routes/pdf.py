@@ -1,7 +1,13 @@
 from typing import List, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.core.config import settings
+from app.services.orientation_service import orientation_download_filename, orient_pdf_bytes
 
 from app.core.database import get_db
 from app.models.job import JobOperation
@@ -23,6 +29,31 @@ from app.workers.tasks import (
 )
 
 router = APIRouter()
+
+
+@router.post("/change-orientation")
+async def change_orientation_api(
+    file: UploadFile = File(...),
+    rotations: str = Form("{}", max_length=1000000),
+):
+    """Shared orientation step for every PDF workflow; no retained temporary files."""
+    limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    source = await file.read(limit + 1)
+    if len(source) > limit:
+        raise HTTPException(413, f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.")
+    try:
+        output = await run_in_threadpool(orient_pdf_bytes, source, rotations)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{quote(orientation_download_filename(file.filename), safe='')}",
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+        },
+    )
 
 OPTIMIZATION_OPTIONS = {
     "vectorize_text",

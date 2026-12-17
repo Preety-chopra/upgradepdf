@@ -23,6 +23,7 @@ const routes = [
   { name: "pdf-tool", path: "/tools/compress", params: { tool: "compress" }, query: {} },
   { name: "pdf-tool", path: "/tools/optimize", params: { tool: "optimize" }, query: {} },
   { name: "pdf-tool", path: "/tools/rotate", params: { tool: "rotate" }, query: {} },
+  { name: "pdf-tool", path: "/tools/change-orientation", params: { tool: "change-orientation" }, query: {} },
   {
     name: "pdf-tool",
     path: "/tools/delete-pages",

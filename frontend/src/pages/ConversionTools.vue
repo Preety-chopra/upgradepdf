@@ -90,6 +90,18 @@
           </div>
         </div>
 
+        <details v-if="inputPdf" class="orientation-preview-details">
+          <summary>Preview and change page orientations</summary>
+          <PdfPreview :file="inputPdf" />
+        </details>
+
+        <section v-if="resultPdf" class="orientation-result">
+          <h3>Review PDF page orientations</h3>
+          <p>Set each page to portrait or landscape, then download your PDF.</p>
+          <PdfPreview :file="resultPdf" />
+          <button type="button" class="primary-btn" :disabled="loading" @click="downloadResultPdf">Download PDF</button>
+        </section>
+
         <div v-if="selectedKey === 'pdf-to-word'" class="settings-panel">
           <label for="pdfWordMode">PDF to Word mode</label>
           <select id="pdfWordMode" v-model="pdfWordMode">
@@ -107,7 +119,7 @@
         <div class="action-row">
           <button type="button" class="primary-btn" :disabled="!canConvert" @click="convertFile">
             <span v-if="loading" class="spinner"></span>
-            {{ loading ? 'Converting...' : 'Convert & Download' }}
+            {{ loading ? 'Processing...' : selectedTool.output === 'PDF' ? 'Convert & Review PDF' : 'Convert & Download' }}
           </button>
           <button type="button" class="ghost-btn" :disabled="loading && !files.length" @click="resetForm">
             Reset
@@ -133,6 +145,8 @@ import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import SeoContentSection from "../components/SeoContentSection.vue";
+import PdfPreview from "../components/PdfPreview.vue";
+import { getFileRotations, getOrientationDownloadFilename, orientPdfFile } from "../utils/orientation";
 import { getSeoContent } from "../data/seoContent";
 
 const API_BASE = (
@@ -243,6 +257,8 @@ const message = ref('');
 const isDragging = ref(false);
 const pdfWordMode = ref('auto');
 const fileInput = ref(null);
+const resultPdf = ref(null);
+const inputPdf = computed(() => selectedKey.value.startsWith('pdf-to-') ? files.value[0] || null : null);
 
 const route = useRoute();
 const routeToolAliases = {
@@ -294,6 +310,7 @@ function handleDrop(event) {
 }
 
 function setFiles(incomingFiles) {
+  resultPdf.value = null;
   error.value = '';
   message.value = '';
 
@@ -306,10 +323,12 @@ function setFiles(incomingFiles) {
 }
 
 function removeFile(index) {
+  resultPdf.value = null;
   files.value = files.value.filter((_, fileIndex) => fileIndex !== index);
 }
 
 function resetForm() {
+  resultPdf.value = null;
   files.value = [];
   error.value = '';
   message.value = '';
@@ -334,6 +353,7 @@ async function convertFile() {
   loading.value = true;
   error.value = '';
   message.value = '';
+  resultPdf.value = null;
 
   try {
     const formData = new FormData();
@@ -341,7 +361,7 @@ async function convertFile() {
     if (selectedTool.value.multiple) {
       files.value.forEach((file) => formData.append('files', file));
     } else {
-      formData.append('file', files.value[0]);
+      formData.append('file', inputPdf.value ? await orientPdfFile(inputPdf.value) : files.value[0]);
     }
 
     const response = await fetch(buildEndpoint(), {
@@ -356,13 +376,34 @@ async function convertFile() {
 
     const blob = await response.blob();
     const filename = getFilenameFromResponse(response) || selectedTool.value.defaultName;
-    downloadBlob(blob, filename);
-    message.value = `Done. Download started: ${filename}`;
+    if (selectedTool.value.output === 'PDF') {
+      resultPdf.value = new File([blob], filename, { type: 'application/pdf' });
+      message.value = 'Conversion complete. Review page orientations below before downloading.';
+    } else {
+      downloadBlob(blob, filename);
+      message.value = `Done. Download started: ${filename}`;
+    }
   } catch (err) {
     error.value = err.message || 'Something went wrong during conversion.';
   } finally {
     loading.value = false;
   }
+}
+
+async function downloadResultPdf() {
+  const file = resultPdf.value;
+  if (!file || loading.value) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    const result = await orientPdfFile(file);
+    const filename = Object.values(getFileRotations(file)).some(Boolean)
+      ? getOrientationDownloadFilename(file.name) : file.name;
+    downloadBlob(result, filename);
+    message.value = `Done. Download started: ${filename}`;
+  } catch (err) {
+    error.value = err.message || 'Could not save PDF orientations.';
+  } finally { loading.value = false; }
 }
 
 async function safeReadError(response) {

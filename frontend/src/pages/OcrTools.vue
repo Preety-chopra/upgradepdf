@@ -45,6 +45,11 @@
           </button>
         </div>
 
+        <details v-if="file" class="orientation-preview-details">
+          <summary>Preview and change page orientations</summary>
+          <PdfPreview :file="file" />
+        </details>
+
         <div class="settings-grid">
           <label class="field-block">
             <span>OCR language</span>
@@ -123,6 +128,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import SeoContentSection from "../components/SeoContentSection.vue";
+import PdfPreview from "../components/PdfPreview.vue";
+import { getFileRotations, orientPdfFile } from "../utils/orientation";
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -227,9 +234,11 @@ async function startOcr() {
 
   try {
     const formData = new FormData();
-    formData.append('file', file.value);
+    formData.append('file', await orientPdfFile(file.value));
     formData.append('language', language.value);
     formData.append('export_text', String(exportText.value));
+    // Automatic OCR rotation must not undo explicit choices from the preview.
+    formData.append('rotate_pages', String(!Object.values(getFileRotations(file.value)).some(Boolean)));
 
     const response = await fetch(`${API_BASE}/api/ocr/jobs`, {
       method: 'POST',

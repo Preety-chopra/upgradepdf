@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #f5f7fb;
   --panel: #ffffff;
   --panel-soft: #f8fafc;
@@ -1916,4 +1916,60 @@ h3 {
   .preview-spinner {
     animation: none;
   }
+}
+
+
+/* Shared, keyboard-accessible orientation controls in every PDF preview. */
+.orientation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #dbe3ee;
+  border-radius: 14px;
+  background: #f8fafc;
+  font-size: 0.875rem;
+}
+.orientation-controls > span { flex-basis: 100%; font-weight: 700; }
+.orientation-controls button {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 40px;
+  font: inherit;
+  cursor: pointer;
+}
+.orientation-controls button:hover:enabled { border-color: #2563eb; background: #eff6ff; }
+.orientation-controls button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.orientation-controls button:disabled { opacity: 0.5; cursor: not-allowed; }
+.orientation-controls small { flex-basis: 100%; color: #475569; font-size: 0.875rem; }
+.orientation-help { color: #475569; font-size: 0.875rem; line-height: 1.6; }
+.preview-modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 24px;
+  background: #fff;
+  border-top: 1px solid #dbe3ee;
+}
+.preview-modal-footer p { flex: 1 1 240px; margin: 0; color: #475569; font-size: 0.875rem; }
+.orientation-preview-details { margin: 18px 0; min-width: 0; }
+.orientation-preview-details summary { cursor: pointer; font-weight: 700; padding: 12px 0; }
+.orientation-result { margin-top: 20px; min-width: 0; }
+.orientation-result > .primary-btn { margin-top: 16px; }
+.orientation-result .preview-layout,
+.compare-upload-card .preview-layout,
+.ocr-card .preview-layout { grid-template-columns: minmax(80px, 110px) minmax(0, 1fr); }
+.main-preview-panel { min-width: 0; }
+@media (max-width: 600px) {
+  .orientation-result .preview-layout,
+  .compare-upload-card .preview-layout,
+  .ocr-card .preview-layout { grid-template-columns: 1fr; }
 }

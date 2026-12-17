@@ -44,6 +44,14 @@
       >
         <div class="page-organizer-position" aria-hidden="true">{{ index + 1 }}</div>
         <canvas :ref="(element) => setCanvasRef(element, pageNumber)"></canvas>
+        <PageOrientationControls
+          :page-number="pageNumber"
+          :rotation="rotations[pageNumber] || 0"
+          :width="pageSizes[pageNumber]?.width || 0"
+          :height="pageSizes[pageNumber]?.height || 0"
+          :disabled="loading"
+          @change="changeOrientation(pageNumber, $event)"
+        />
         <div class="page-organizer-card-footer">
           <span class="page-organizer-handle" aria-hidden="true">&#8942;&#8942;</span>
           <strong>Page {{ pageNumber }}</strong>
@@ -77,6 +85,8 @@ import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 
 import { moveItem } from "../utils/fileOrder";
+import PageOrientationControls from "./PageOrientationControls.vue";
+import { getFileRotations, setFileRotations } from "../utils/orientation";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?module=1`;
 
@@ -92,6 +102,8 @@ const pageOrder = ref([]);
 const canvasRefs = ref({});
 const draggedIndex = ref(null);
 const dragOverIndex = ref(null);
+const rotations = ref({});
+const pageSizes = ref({});
 let loadSequence = 0;
 
 const isOriginalOrder = computed(() =>
@@ -112,6 +124,8 @@ async function loadPdf(file) {
   errorMessage.value = "";
   pageOrder.value = [];
   canvasRefs.value = {};
+  rotations.value = { ...getFileRotations(file) };
+  pageSizes.value = {};
   emit("order-change", []);
   emit("page-count", 0);
   emit("preview-error", "");
@@ -154,7 +168,11 @@ async function renderThumbnails(sequence) {
 
     const page = await pdfDocument.value.getPage(pageNumber);
     const baseViewport = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: Math.min(0.32, 180 / baseViewport.width) });
+    pageSizes.value[pageNumber] = { width: baseViewport.width, height: baseViewport.height };
+    const viewport = page.getViewport({
+      scale: Math.min(0.32, 180 / Math.max(baseViewport.width, baseViewport.height)),
+      rotation: (page.rotate + (rotations.value[pageNumber] || 0)) % 360
+    });
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
     await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
@@ -163,6 +181,17 @@ async function renderThumbnails(sequence) {
 
 function setCanvasRef(element, pageNumber) {
   if (element) canvasRefs.value[pageNumber] = element;
+}
+
+async function changeOrientation(pageNumber, rotation) {
+  rotations.value = { ...rotations.value, [pageNumber]: rotation };
+  setFileRotations(props.file, rotations.value);
+  loading.value = true;
+  try { await renderThumbnails(loadSequence); }
+  catch (error) {
+    errorMessage.value = error?.message || "Could not render page orientation.";
+    emit("preview-error", errorMessage.value);
+  } finally { loading.value = false; }
 }
 
 function movePage(fromIndex, toIndex) {

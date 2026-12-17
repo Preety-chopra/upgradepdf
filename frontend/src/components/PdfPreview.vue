@@ -58,6 +58,17 @@
       </aside>
 
       <section class="main-preview-panel">
+        <PageOrientationControls
+          :page-number="currentPage"
+          :rotation="rotations[currentPage] || 0"
+          :width="pageSizes[currentPage]?.width || 0"
+          :height="pageSizes[currentPage]?.height || 0"
+          :disabled="loading || !pageSizes[currentPage]"
+          @change="changeOrientation"
+        />
+        <p class="orientation-help">{{ requireSave
+          ? 'Change each page separately, then select Save Changes. Closing the preview without saving discards unsaved orientation edits.'
+          : 'Change each page separately. Your orientation edits are included when you process this file.' }}</p>
         <div class="preview-toolbar">
           <div class="page-controls">
             <button
@@ -141,7 +152,9 @@
 </template>
 
 <script setup>
-import { computed, markRaw, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import PageOrientationControls from "./PageOrientationControls.vue";
+import { createOrientationDrafts, getFileRotations, setFileRotations } from "../utils/orientation";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 
@@ -157,13 +170,17 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  requireSave: {
+    type: Boolean,
+    default: false
+  },
   modelValue: {
     type: String,
     default: ""
   }
 });
 
-const emit = defineEmits(["update:modelValue", "page-count"]);
+const emit = defineEmits(["update:modelValue", "page-count", "orientation-dirty", "orientation-saved"]);
 
 const pdfDocument = shallowRef(null);
 const loading = ref(false);
@@ -174,6 +191,12 @@ const scale = ref(1.2);
 const selectedPages = ref([]);
 const mainCanvas = ref(null);
 const thumbnailRefs = ref({});
+const rotations = ref({});
+const pageSizes = ref({});
+const renderTasks = new Map();
+const renderVersions = new WeakMap();
+const orientationDrafts = createOrientationDrafts();
+let loadSequence = 0;
 
 const pageNumbers = computed(() => {
   return Array.from({ length: pageCount.value }, (_, index) => index + 1);
@@ -206,6 +229,7 @@ watch(scale, async () => {
 });
 
 async function loadPdf(file) {
+  const sequence = loadSequence;
   loading.value = true;
   errorMessage.value = "";
 
@@ -218,6 +242,11 @@ async function loadPdf(file) {
 
     const loadedPdf = await loadingTask.promise;
 
+    if (sequence !== loadSequence) {
+      await loadedPdf.destroy();
+      return;
+    }
+
     pdfDocument.value = markRaw(loadedPdf);
     pageCount.value = loadedPdf.numPages;
     currentPage.value = 1;
@@ -229,35 +258,71 @@ async function loadPdf(file) {
     await renderMainPage();
     await renderThumbnails();
   } catch (error) {
+    if (sequence !== loadSequence) return;
     console.error("PDF preview load failed:", error);
 
     errorMessage.value =
         error?.message ||
         "Could not load PDF preview. Please try another PDF file.";
   } finally {
-    loading.value = false;
+    if (sequence === loadSequence) loading.value = false;
   }
 }
 
 async function renderMainPage() {
-  if (!pdfDocument.value || !mainCanvas.value) {
-    return;
-  }
-
-  const page = await pdfDocument.value.getPage(currentPage.value);
-  const viewport = page.getViewport({ scale: scale.value });
-
-  const canvas = mainCanvas.value;
-  const context = canvas.getContext("2d");
-
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-
-  await page.render({
-    canvasContext: context,
-    viewport
-  }).promise;
+  await renderCanvas(mainCanvas.value, currentPage.value, scale.value);
 }
+
+async function renderCanvas(canvas, pageNumber, renderScale) {
+  const document = pdfDocument.value;
+  const sequence = loadSequence;
+  if (!canvas || !document) return;
+  const version = (renderVersions.get(canvas) || 0) + 1;
+  renderVersions.set(canvas, version);
+  try {
+    const page = await document.getPage(pageNumber);
+    if (sequence !== loadSequence || renderVersions.get(canvas) !== version) return;
+    const previousTask = renderTasks.get(canvas);
+    if (previousTask) {
+      previousTask.cancel();
+      await previousTask.promise.catch(() => {});
+    }
+    if (sequence !== loadSequence || renderVersions.get(canvas) !== version) return;
+    const original = page.getViewport({ scale: 1 });
+    pageSizes.value[pageNumber] = { width: original.width, height: original.height };
+    const viewport = page.getViewport({ scale: renderScale, rotation: (page.rotate + (rotations.value[pageNumber] || 0)) % 360 });
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const task = page.render({ canvasContext: canvas.getContext("2d"), viewport });
+    renderTasks.set(canvas, task);
+    try { await task.promise; }
+    finally { if (renderTasks.get(canvas) === task) renderTasks.delete(canvas); }
+  } catch (error) {
+    if (sequence === loadSequence && error?.name !== "RenderingCancelledException") {
+      errorMessage.value = error?.message || "Could not render this page.";
+    }
+  }
+}
+
+async function changeOrientation(rotation) {
+  const pageNumber = currentPage.value;
+  rotations.value = { ...rotations.value, [pageNumber]: rotation };
+  if (props.requireSave) {
+    orientationDrafts.update(props.file, rotations.value);
+    emit("orientation-dirty", orientationDrafts.hasChanges());
+  } else {
+    setFileRotations(props.file, rotations.value);
+  }
+  await Promise.all([renderMainPage(), renderThumbnail(pageNumber)]);
+}
+
+function saveOrientationChanges() {
+  orientationDrafts.save();
+  emit("orientation-dirty", false);
+  emit("orientation-saved");
+}
+
+defineExpose({ saveOrientationChanges });
 
 async function renderThumbnails() {
   if (!pdfDocument.value) {
@@ -270,24 +335,7 @@ async function renderThumbnails() {
 }
 
 async function renderThumbnail(pageNumber) {
-  const canvas = thumbnailRefs.value[pageNumber];
-
-  if (!canvas || !pdfDocument.value) {
-    return;
-  }
-
-  const page = await pdfDocument.value.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: 0.18 });
-
-  const context = canvas.getContext("2d");
-
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-
-  await page.render({
-    canvasContext: context,
-    viewport
-  }).promise;
+  await renderCanvas(thumbnailRefs.value[pageNumber], pageNumber, 0.18);
 }
 
 function setThumbnailRef(el, pageNumber) {
@@ -344,6 +392,14 @@ function clearSelection() {
 }
 
 function resetPreview() {
+  loadSequence += 1;
+  for (const task of renderTasks.values()) task.cancel();
+  renderTasks.clear();
+  pdfDocument.value?.destroy();
+  rotations.value = props.requireSave
+    ? orientationDrafts.read(props.file)
+    : { ...getFileRotations(props.file) };
+  pageSizes.value = {};
   pdfDocument.value = null;
   loading.value = false;
   errorMessage.value = "";
@@ -353,4 +409,10 @@ function resetPreview() {
   thumbnailRefs.value = {};
   emit("page-count", 0);
 }
+
+onBeforeUnmount(() => {
+  loadSequence += 1;
+  for (const task of renderTasks.values()) task.cancel();
+  pdfDocument.value?.destroy();
+});
 </script>
